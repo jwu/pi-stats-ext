@@ -1,6 +1,6 @@
 {
-  "name": "pi-stats-ext",
-  "version": "0.2.0",
+  "name": "@johnnywu/pi-stats-ext",
+  "version": "0.1.0",
   "description": "Dense local-first Pi coding-agent usage dashboard for tokens, costs, models, projects, and sessions.",
   "type": "module",
   "main": "./src/index.ts",
@@ -8,7 +8,9 @@
     "src",
     "README.md",
     "docs/img",
-    "LICENSE"
+    "LICENSE",
+    "CHANGELOG.md",
+    "docs/releasing.md"
   ],
   "keywords": [
     "pi-package",
@@ -27,30 +29,74 @@
     "build": "tsc -p tsconfig.json",
     "test": "tsx --test tests/*.test.ts",
     "prepublishOnly": "npm test && npm run build",
-    "pack:check": "npm pack --dry-run"
+    "pack:check": "npm pack --dry-run",
+    "release": "semantic-release",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
     "@earendil-works/pi-tui": "*"
   },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "latest",
-    "@earendil-works/pi-tui": "latest",
-    "@types/node": "latest",
-    "tsx": "latest",
-    "typescript": "latest"
+    "@earendil-works/pi-coding-agent": "^1.11.0",
+    "@earendil-works/pi-tui": "^1.11.0",
+    "@types/node": "^24.0.0",
+    "tsx": "^4.22.4",
+    "typescript": "~6.0.3",
+    "@semantic-release/changelog": "^6.0.3",
+    "@semantic-release/commit-analyzer": "^13.0.1",
+    "@semantic-release/git": "^10.0.1",
+    "@semantic-release/github": "^12.0.6",
+    "@semantic-release/npm": "^13.1.5",
+    "@semantic-release/release-notes-generator": "^14.1.0",
+    "semantic-release": "^25.0.3"
   },
   "license": "MIT",
   "author": "Irfan Sofyana",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/irfansofyana/pi-stats-ext.git"
+    "url": "git+https://github.com/jwu/pi-stats-ext.git"
   },
-  "homepage": "https://github.com/irfansofyana/pi-stats-ext#readme",
-  "bugs": {
-    "url": "https://github.com/irfansofyana/pi-stats-ext/issues"
-  },
+  "homepage": "https://github.com/jwu/pi-stats-ext#readme",
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "provenance": false
+  },
+  "release": {
+    "repositoryUrl": "https://github.com/jwu/pi-stats-ext.git",
+    "branches": [
+      "main"
+    ],
+    "tagFormat": "fork-v${version}",
+    "plugins": [
+      "@semantic-release/commit-analyzer",
+      "@semantic-release/release-notes-generator",
+      [
+        "@semantic-release/changelog",
+        {
+          "changelogFile": "CHANGELOG.md"
+        }
+      ],
+      "@semantic-release/npm",
+      [
+        "@semantic-release/github",
+        {
+          "successComment": false,
+          "failComment": false,
+          "labels": false
+        }
+      ],
+      [
+        "@semantic-release/git",
+        {
+          "assets": [
+            "package.json",
+            "CHANGELOG.md",
+            "package-lock.json"
+          ],
+          "message": "chore(release): ${nextRelease.version} [skip ci]\n\n${nextRelease.notes}"
+        }
+      ]
+    ]
   }
 }

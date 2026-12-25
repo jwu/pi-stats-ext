@@ -1,6 +1,8 @@
-# pi-stats-ext
+# @johnnywu/pi-stats-ext
 
-[![npm](https://img.shields.io/npm/v/pi-stats-ext?color=blue)](https://www.npmjs.com/package/pi-stats-ext)
+Personal fork of [Irfan Sofyana’s pi-stats-ext](https://github.com/irfansofyana/pi-stats-ext). This fork uses an independent [fork-v* release line](docs/releasing.md).
+
+[![npm](https://img.shields.io/npm/v/@johnnywu/pi-stats-ext?color=blue)](https://www.npmjs.com/package/@johnnywu/pi-stats-ext)
 
 Local-first Pi coding-agent usage dashboard.
 
@@ -22,14 +24,22 @@ Local-first Pi coding-agent usage dashboard.
 - model inspector with provider, reach, efficiency baseline, and a practical routing recommendation
 - bordered tables for projects and sessions by cost/tokens
 - keyboard controls: `1` today, `2` 7d, `3` 30d, `4` 90d, `5` all, `d` custom date input, `o`/`m`/`p`/`s` views, tab cycles views, left/right cycles range, up/down or `j`/`k` selects a model, enter inspects it, `q`/`esc` closes
-- incremental JSON cache at `~/.pi/agent/pi-stats/cache.json`
+- incremental JSON cache at `~/.pi/agent/pi-stats/cache-jwu-v3.json`
+
+## Usage accounting
+
+The first scan rebuilds the fork’s own cache from local JSONL files. The upstream cache stays intact. Totals include assistant replies, billed tool results, compactions, branch summaries and standalone usage records. Message counts include assistant replies only. When Pi omits a model or provider, the dashboard shows `unknown`.
+
+For `pi-subagents` records tagged with `session:<id>`, the original child request takes priority over its parent copy. Matching uses model, provider, token counts, cost and occurrence within the session. Missing requests fall back to parent records. Copies with only a `call:<id>` can be matched to other copies, but cannot be reliably linked to a child file without a session ID.
 
 ## Installation
 
 ### npm
 
 ```bash
-pi install npm:pi-stats-ext
+# If the original is installed, remove it first. Both register /pi-stats.
+pi remove npm:pi-stats-ext
+pi install npm:@johnnywu/pi-stats-ext
 ```
 
 Then reload Pi and run:
@@ -41,8 +51,8 @@ Then reload Pi and run:
 ### Local development install
 
 ```bash
-npm install
-pi install ./
+npm ci
+pi --no-extensions -e ./src/index.ts
 # then reload pi and run:
 /pi-stats
 ```
