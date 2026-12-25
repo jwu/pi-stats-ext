@@ -36,7 +36,7 @@ function session(path: string, timestamp: string, model: string, input: number, 
 
 function makeCache(sessions: ReturnType<typeof session>[]): StatsCache {
   return {
-    version: 2,
+    version: 3,
     files: Object.fromEntries(sessions.map((item, index) => [item.sessionPath, {
       path: item.sessionPath,
       mtimeMs: index + 1,

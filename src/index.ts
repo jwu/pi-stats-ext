@@ -1,6 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { PiStatsDashboard } from "./dashboard.js";
-import { getDefaultPaths, loadCache, refreshCache } from "./stats.js";
+import { aggregate, getDefaultPaths, loadCache, refreshCache } from "./stats.js";
 
 export default function (pi: ExtensionAPI) {
   pi.registerCommand("pi-stats", {
@@ -11,7 +11,7 @@ export default function (pi: ExtensionAPI) {
 
       if (ctx.mode !== "tui") {
         const result = await refreshCache(sessionDir, cachePath);
-        const count = Object.values(result.cache.files).reduce((sum, file) => sum + file.session.events.length, 0);
+        const count = aggregate(result.cache, { label: "all time" }).eventCount;
         const errors = result.errors.length ? `, ${result.errors.length} errors` : "";
         console.log(`pi-stats indexed ${result.totalFiles} sessions, ${count} usage events${errors}`);
         return;

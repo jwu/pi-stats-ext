@@ -16,6 +16,8 @@ export type UsageTotals = {
 
 export type UsageEvent = UsageTotals & {
   eventId?: string;
+  /** Origin of a mirrored request, as reported by pi-subagents. */
+  mirrorOf?: string;
   timestamp: number;
   day: string;
   provider: string;
@@ -46,7 +48,7 @@ export type CachedFile = {
 };
 
 export type StatsCache = {
-  version: 2;
+  version: 3;
   files: Record<string, CachedFile>;
 };
 
@@ -94,7 +96,7 @@ export function getAgentDir(): string {
 export function getDefaultPaths(agentDir = getAgentDir()) {
   return {
     sessionDir: join(agentDir, "sessions"),
-    cachePath: join(agentDir, "pi-stats", "cache.json"),
+    cachePath: join(agentDir, "pi-stats", "cache-jwu-v3.json"),
   };
 }
 
@@ -152,11 +154,11 @@ function lastDaysRange(days: number, now: number, label = `last ${days}d`): Date
 }
 
 function emptyCache(): StatsCache {
-  return { version: 2, files: {} };
+  return { version: 3, files: {} };
 }
 
 function isStatsCache(value: unknown): value is StatsCache {
-  if (!isRecord(value) || value.version !== 2 || !isRecord(value.files)) return false;
+  if (!isRecord(value) || value.version !== 3 || !isRecord(value.files)) return false;
   return Object.values(value.files).every(isCachedFile);
 }
 
@@ -174,7 +176,8 @@ function isUsageEvent(value: unknown): value is UsageEvent {
   if (!numericKeys.every((key) => finiteNumber(value[key]))) return false;
   const stringKeys = ["day", "provider", "model", "sessionPath", "sessionId", "sessionName", "cwd", "project"] as const;
   if (!stringKeys.every((key) => typeof value[key] === "string")) return false;
-  return value.eventId === undefined || typeof value.eventId === "string";
+  return (value.eventId === undefined || typeof value.eventId === "string") &&
+    (value.mirrorOf === undefined || typeof value.mirrorOf === "string");
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -250,7 +253,7 @@ export async function refreshCache(sessionDir: string, cachePath: string): Promi
     }
   }
 
-  const nextCache: StatsCache = { version: 2, files: nextFiles };
+  const nextCache: StatsCache = { version: 3, files: nextFiles };
   await saveCache(cachePath, nextCache);
   return { cache: nextCache, totalFiles: files.length, parsedFiles, reusedFiles, errors };
 }
@@ -294,6 +297,7 @@ export function parseSessionText(raw: string, file = "session.jsonl"): SessionSu
       continue;
     }
 
+    if (!entry || typeof entry !== "object") continue;
     if (entry.type === "session") {
       sessionId = String(entry.id || sessionId);
       cwd = typeof entry.cwd === "string" && entry.cwd ? entry.cwd : cwd;
@@ -307,17 +311,22 @@ export function parseSessionText(raw: string, file = "session.jsonl"): SessionSu
       continue;
     }
 
-    if (entry.type !== "message" || !entry.message) continue;
-    const message = entry.message;
-
-    if (message.role === "user" && !firstUser) {
+    const isMessage = entry.type === "message";
+    const message = isMessage ? entry.message : entry;
+    if (!message) continue;
+    if (isMessage && message.role === "user" && !firstUser) {
       firstUser = contentPreview(message.content);
       continue;
     }
 
-    if (message.role !== "assistant" || !message.usage) continue;
-
+    const assistant = isMessage && message.role === "assistant";
+    if (isMessage ? !assistant && message.role !== "toolResult"
+      : !["usage", "compaction", "branch_summary"].includes(entry.type)) continue;
     const usage = message.usage;
+    if (!usage || typeof usage !== "object" || Array.isArray(usage)) continue;
+    const mirrorOf = entry.type === "usage" && entry.kind === "subagent" && typeof entry.note === "string"
+      ? /(?:^|\s)(session|call):([^\s]+)$/.exec(entry.note)?.[0].trim()
+      : undefined;
     const timestamp = (normalizeTimestamp(message.timestamp) ?? normalizeTimestamp(entry.timestamp) ?? startedAt) || 0;
     if (!timestamp) continue;
     const input = number(usage.input);
@@ -333,7 +342,8 @@ export function parseSessionText(raw: string, file = "session.jsonl"): SessionSu
       timestamp,
       day: dayKey(timestamp),
       provider: String(message.provider || "unknown"),
-      model: String(message.model || "unknown"),
+      model: String(message.responseModel || message.model || "unknown"),
+      ...(mirrorOf && { mirrorOf }),
       input,
       output,
       cacheRead,
@@ -341,7 +351,7 @@ export function parseSessionText(raw: string, file = "session.jsonl"): SessionSu
       totalTokens,
       freshTokens: input + output + cacheWrite,
       cost,
-      messages: 1,
+      messages: assistant ? 1 : 0,
       sessionPath: file,
       sessionId,
       sessionName: "",
@@ -356,6 +366,37 @@ export function parseSessionText(raw: string, file = "session.jsonl"): SessionSu
   return { sessionPath: file, sessionId, sessionName: name, cwd, project: projectLabel(cwd), startedAt, events };
 }
 
+// Match each mirrored request to one original, even when several calls cost the same.
+// Resolve before date filtering so a midnight replay cannot create a second day's charge.
+function mirroredDuplicates(cache: StatsCache): Set<UsageEvent> {
+  const duplicates = new Set<UsageEvent>();
+  const origins = new Set<string>();
+  for (const { session } of Object.values(cache.files)) {
+    for (const event of session.events) if (event.mirrorOf) origins.add(event.mirrorOf);
+  }
+  if (!origins.size) return duplicates;
+
+  const originals = new Set<string>();
+  const mirrors = new Map<string, UsageEvent>();
+  for (const { session } of Object.values(cache.files)) {
+    const counts = new Map<string, number>();
+    for (const event of session.events) {
+      const source = event.mirrorOf ?? `session:${event.sessionId}`;
+      if (!origins.has(source) || (!event.mirrorOf && !event.messages)) continue;
+      const signature = JSON.stringify([source, event.provider, event.model, event.input,
+        event.output, event.cacheRead, event.cacheWrite, event.totalTokens, event.cost]);
+      const occurrence = (counts.get(signature) ?? 0) + 1;
+      counts.set(signature, occurrence);
+      const key = signature + occurrence;
+      if (!event.mirrorOf) originals.add(key);
+      else if (mirrors.has(key)) duplicates.add(event);
+      else mirrors.set(key, event);
+    }
+  }
+  for (const [key, event] of mirrors) if (originals.has(key)) duplicates.add(event);
+  return duplicates;
+}
+
 export function aggregate(cache: StatsCache, range: DateRange): AggregatedStats {
   const totals = emptyTotals();
   const daily = new Map<string, UsageTotals>();
@@ -363,14 +404,17 @@ export function aggregate(cache: StatsCache, range: DateRange): AggregatedStats 
   const projects = new Map<string, Bucket>();
   const sessions = new Map<string, Bucket>();
   const seenEvents = new Set<string>();
+  const duplicates = mirroredDuplicates(cache);
 
   for (const file of Object.values(cache.files)) {
+    let index = 0;
     for (const event of file.session.events) {
-      if (!inRange(event.timestamp, range)) continue;
+      index++;
+      if (duplicates.has(event) || !inRange(event.timestamp, range)) continue;
       const usageFingerprint = `${event.timestamp}|${event.provider}|${event.model}|${event.input}|${event.output}|${event.cacheRead}|${event.cacheWrite}|${event.totalTokens}|${event.cost.toFixed(8)}`;
       const fingerprint = event.eventId
         ? `id:${event.eventId}|${usageFingerprint}`
-        : `path:${event.sessionPath}|${usageFingerprint}`;
+        : `path:${event.sessionPath}|${index}`;
       if (seenEvents.has(fingerprint)) continue;
       seenEvents.add(fingerprint);
 

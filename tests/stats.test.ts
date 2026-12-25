@@ -97,7 +97,7 @@ test("does not deduplicate distinct events with identical usage", () => {
   const second = sessionA.replace('"id":"s1"', '"id":"s2"').replace('"id":"a1"', '"id":"a2"');
   const sessions = [parseSessionText(sessionA, "/tmp/one.jsonl"), parseSessionText(second, "/tmp/two.jsonl")];
   const cache: StatsCache = {
-    version: 2,
+    version: 3,
     files: Object.fromEntries(sessions.map((session, index) => [session.sessionPath, {
       path: session.sessionPath,
       mtimeMs: index,
@@ -121,7 +121,7 @@ test("does not deduplicate unrelated events that reuse a session-local entry id"
     .replace('"totalTokens":185', '"totalTokens":186');
   const sessions = [parseSessionText(sessionA, "/tmp/one.jsonl"), parseSessionText(second, "/tmp/two.jsonl")];
   const cache: StatsCache = {
-    version: 2,
+    version: 3,
     files: Object.fromEntries(sessions.map((session, index) => [session.sessionPath, {
       path: session.sessionPath,
       mtimeMs: index,
@@ -139,7 +139,7 @@ test("does not deduplicate unrelated events that reuse a session-local entry id"
 test("deduplicates copied fork events by stable entry id", () => {
   const sessions = [parseSessionText(sessionA, "/tmp/original.jsonl"), parseSessionText(sessionA, "/tmp/fork.jsonl")];
   const cache: StatsCache = {
-    version: 2,
+    version: 3,
     files: Object.fromEntries(sessions.map((session, index) => [session.sessionPath, {
       path: session.sessionPath,
       mtimeMs: index,
@@ -198,10 +198,10 @@ test("rejects structurally malformed and legacy caches", async () => {
   const root = await mkdtemp(join(tmpdir(), "pi-stats-bad-cache-"));
   try {
     const cachePath = join(root, "cache.json");
-    await writeFile(cachePath, JSON.stringify({ version: 2, files: { bad: {} } }), "utf8");
-    assert.deepEqual(await loadCache(cachePath), { version: 2, files: {} });
+    await writeFile(cachePath, JSON.stringify({ version: 3, files: { bad: {} } }), "utf8");
+    assert.deepEqual(await loadCache(cachePath), { version: 3, files: {} });
     await writeFile(cachePath, JSON.stringify({ version: 1, files: {} }), "utf8");
-    assert.deepEqual(await loadCache(cachePath), { version: 2, files: {} });
+    assert.deepEqual(await loadCache(cachePath), { version: 3, files: {} });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -211,7 +211,7 @@ test("supports concurrent atomic cache saves", async () => {
   const root = await mkdtemp(join(tmpdir(), "pi-stats-concurrent-save-"));
   try {
     const cachePath = join(root, "cache.json");
-    const empty: StatsCache = { version: 2, files: {} };
+    const empty: StatsCache = { version: 3, files: {} };
     const results = await Promise.allSettled([saveCache(cachePath, empty), saveCache(cachePath, empty)]);
     assert.deepEqual(results.map((result) => result.status), ["fulfilled", "fulfilled"]);
     assert.deepEqual(await loadCache(cachePath), empty);
