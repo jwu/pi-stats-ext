@@ -89,6 +89,56 @@ test("overview reflows instead of cropping at narrow widths", () => {
   assert.ok(lines.every((line) => visibleWidth(line) <= 42));
 });
 
+test("7d comparison survives redraws and updates on refresh and custom dates", () => {
+  const originalNow = Date.now;
+  Date.now = () => Date.parse("2026-06-14T12:00:00Z");
+  try {
+    const data = cache();
+    const event = data.files["/sessions/previous.jsonl"]!.session.events[0]!;
+    const timestamp = event.timestamp;
+    let reads = 0;
+    Object.defineProperty(event, "timestamp", { get: () => { reads++; return timestamp; } });
+    const { instance, lines } = dashboard(140, "7d", data);
+    assert.match(lines.join("\n"), /Spend increased 400/);
+    assert.ok(reads > 0);
+    reads = 0;
+    instance.render(40);
+    instance.invalidate();
+    assert.deepEqual(instance.render(140), lines);
+    assert.equal(reads, 0);
+
+    event.cost = 0.2;
+    instance.setRefreshResult({ cache: data, totalFiles: 3, parsedFiles: 1, reusedFiles: 2, errors: [] });
+    assert.match(instance.render(140).join("\n"), /Spend decreased 50/);
+    instance.handleInput("d");
+    instance.handleInput("2026-06-11..2026-06-11");
+    instance.handleInput("\r");
+    assert.match(instance.render(140).join("\n"), /Spend decreased 75/);
+    instance.handleInput("2");
+    assert.match(instance.render(140).join("\n"), /Spend decreased 50/);
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
+test("tiny widths show complete cost or an omission and restore the full overview", () => {
+  const data = makeCache([session("中文", "2026-06-10T10:00:00Z", "模型", 10000, 20000, 0, 123.45)]);
+  const { instance, lines } = dashboard(140, "all", data);
+  assert.match(lines.join("\n"), /\$4115/);
+  for (let width = 1; width < 20; width++) {
+    const narrow = instance.render(width);
+    assert.ok(narrow.every((line) => visibleWidth(line) <= width));
+    assert.deepEqual(narrow.join("\n").match(/\$\d*/g) ?? [], width >= 4 ? ["$123"] : []);
+    if (width < 4) assert.ok(narrow.includes("…"));
+  }
+  assert.deepEqual(instance.render(140), lines);
+
+  const small = makeCache([session("tiny", "2026-06-10T10:00:00Z", "m", 1, 1, 0, 0.0012)]);
+  instance.setRefreshResult({ cache: small, totalFiles: 1, parsedFiles: 1, reusedFiles: 0, errors: [] });
+  assert.equal(instance.render(5)[1], "…");
+  assert.equal(instance.render(7)[1], "$0.0012");
+});
+
 test("activity uses a heatmap and pulse split on wide terminals", () => {
   const { lines } = dashboard(120, "2026-04-13..2026-07-11");
   const output = lines.join("\n");
@@ -124,6 +174,29 @@ test("compares an in-progress range with the same elapsed prior window", () => {
     ]);
     const output = dashboard(100, "today", data).lines.join("\n");
     assert.match(output, /→ 0\.0% vs previous period/);
+  } finally {
+    Date.now = originalNow;
+  }
+});
+
+test("delayed overview uses the time of the data snapshot until the next refresh", () => {
+  const originalNow = Date.now;
+  let now = Date.parse("2026-06-10T12:00:00Z");
+  Date.now = () => now;
+  try {
+    const data = makeCache([
+      session("early", "2026-06-09T10:00:00Z", "m", 100, 50, 0, 1),
+      session("late", "2026-06-09T14:00:00Z", "m", 100, 50, 0, 1),
+      session("current", "2026-06-10T10:00:00Z", "m", 100, 50, 0, 1),
+    ]);
+    const instance = new PiStatsDashboard({ cache: data, args: "today", done: () => {}, theme });
+    instance.handleInput("m");
+    instance.render(100);
+    now = Date.parse("2026-06-10T16:00:00Z");
+    instance.handleInput("o");
+    assert.match(instance.render(100).join("\n"), /→ 0\.0% vs previous period/);
+    instance.setRefreshResult({ cache: data, totalFiles: 3, parsedFiles: 0, reusedFiles: 3, errors: [] });
+    assert.match(instance.render(100).join("\n"), /Spend decreased 50/);
   } finally {
     Date.now = originalNow;
   }

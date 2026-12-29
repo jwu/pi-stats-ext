@@ -44,7 +44,7 @@ type Column<T> = {
 };
 
 type Comparison = {
-  previous?: AggregatedStats;
+  previous?: UsageTotals;
   label: string;
 };
 
@@ -66,6 +66,8 @@ export class PiStatsDashboard {
   private cache: StatsCache;
   private arg: string;
   private stats: AggregatedStats;
+  private observedAt = Date.now();
+  private comparison?: Comparison;
   private refresh: string;
   private view: View = "overview";
   private dateEditing = false;
@@ -81,16 +83,22 @@ export class PiStatsDashboard {
   constructor(options: DashboardOptions) {
     this.cache = options.cache;
     this.arg = normalizeArg(options.args);
-    this.stats = aggregate(this.cache, parseRange(this.arg));
+    this.stats = aggregate(this.cache, parseRange(this.arg, this.observedAt));
     this.refresh = options.refresh || "refreshing local cache";
     this.done = options.done;
     this.theme = options.theme;
   }
 
+  private updateStats(): void {
+    this.observedAt = Date.now();
+    this.stats = aggregate(this.cache, parseRange(this.arg, this.observedAt));
+    this.comparison = undefined;
+    this.clampModelSelection();
+  }
+
   setRefreshResult(result: RefreshResult): void {
     this.cache = result.cache;
-    this.stats = aggregate(this.cache, parseRange(this.arg));
-    this.clampModelSelection();
+    this.updateStats();
     const errors = result.errors.length ? `, ${result.errors.length} errors` : "";
     this.refresh = `indexed ${result.totalFiles} files (${result.parsedFiles} parsed, ${result.reusedFiles} cached${errors})`;
     this.invalidate();
@@ -103,24 +111,24 @@ export class PiStatsDashboard {
 
   render(width: number): string[] {
     if (this.cachedLines && this.cachedWidth === width) return this.cachedLines;
-    const safeWidth = Math.max(20, width);
+    if (width < 20) return this.renderCompact(width);
     const lines = [
-      ...renderHeader(this.stats, this.refresh, safeWidth, this.theme),
-      ...renderNavigation(this.arg, this.view, safeWidth, this.theme),
+      ...renderHeader(this.stats, this.refresh, width, this.theme),
+      ...renderNavigation(this.arg, this.view, width, this.theme),
     ];
 
     if (this.dateEditing || this.dateError) {
-      lines.push(renderDatePrompt(this.dateInput, this.dateError, safeWidth, this.theme));
+      lines.push(renderDatePrompt(this.dateInput, this.dateError, width, this.theme));
     }
 
     lines.push("");
-    if (this.view === "overview") lines.push(...this.renderOverview(safeWidth));
-    else if (this.view === "models") lines.push(...this.renderModels(safeWidth));
-    else if (this.view === "projects") lines.push(...this.renderProjects(safeWidth));
-    else lines.push(...this.renderSessions(safeWidth));
+    if (this.view === "overview") lines.push(...this.renderOverview(width));
+    else if (this.view === "models") lines.push(...this.renderModels(width));
+    else if (this.view === "projects") lines.push(...this.renderProjects(width));
+    else lines.push(...this.renderSessions(width));
 
     lines.push("");
-    lines.push(renderFooter(this.view, this.modelExpanded, safeWidth, this.theme));
+    lines.push(renderFooter(this.view, this.modelExpanded, width, this.theme));
 
     this.cachedWidth = width;
     this.cachedLines = lines.map((line) => fit(line, width));
@@ -176,8 +184,19 @@ export class PiStatsDashboard {
     this.cachedWidth = 0;
   }
 
+  private renderCompact(width: number): string[] {
+    if (width <= 0) return [];
+    if (width < 4) return ["…"];
+    if (this.dateEditing) return [cropAnsi(`date> ${this.dateInput}_`, width)];
+    const hint = width >= 11 ? "Widen to 20" : width >= 5 ? "Widen" : "…";
+    if (this.view !== "overview") return [hint];
+    const cost = formatCost(this.stats.totals.cost);
+    return ["COST", visibleWidth(cost) <= width ? this.theme.bold(cost) : "…", hint];
+  }
+
   private renderOverview(width: number): string[] {
-    const comparison = buildComparison(this.cache, this.stats);
+    // Match the elapsed window to the data snapshot, even when overview opens later.
+    const comparison = this.comparison ??= buildComparison(this.cache, this.stats, this.observedAt);
     const cards = overviewCards(this.stats, comparison, this.theme);
     const signals = decisionSignals(this.stats, comparison);
     return [
@@ -254,10 +273,9 @@ export class PiStatsDashboard {
 
   private setArg(arg: string): void {
     this.arg = normalizeArg(arg);
-    this.stats = aggregate(this.cache, parseRange(this.arg));
+    this.updateStats();
     this.dateError = "";
     this.modelExpanded = false;
-    this.clampModelSelection();
     this.invalidate();
   }
 
@@ -337,23 +355,22 @@ function renderFooter(view: View, expanded: boolean, width: number, theme: Dashb
   return fit(theme.fg("dim", `1–5:range  o/m/p/s:view${modelHint}  q/esc:close`), width);
 }
 
-function buildComparison(cache: StatsCache, stats: AggregatedStats): Comparison {
+function buildComparison(cache: StatsCache, stats: AggregatedStats, observedAt: number): Comparison {
   const range = stats.range;
   if (range.start === undefined || range.end === undefined) return { label: "No prior-period comparison for all time" };
   const duration = range.end - range.start;
-  const now = Date.now();
-  const observedDuration = now > range.start && now < range.end ? now - range.start : duration;
+  const observedDuration = observedAt > range.start && observedAt < range.end ? observedAt - range.start : duration;
   const previousStart = range.start - duration;
   const previousRange: DateRange = {
     label: "previous period",
     start: previousStart,
     end: previousStart + observedDuration,
   };
-  return { previous: aggregate(cache, previousRange), label: "vs previous period" };
+  return { previous: aggregate(cache, previousRange).totals, label: "vs previous period" };
 }
 
 function overviewCards(stats: AggregatedStats, comparison: Comparison, theme: DashboardTheme): MetricCard[] {
-  const previous = comparison.previous?.totals;
+  const previous = comparison.previous;
   const current = stats.totals;
   const cacheRate = cacheLeverage(current);
   const previousCacheRate = previous ? cacheLeverage(previous) : undefined;
@@ -424,11 +441,11 @@ function decisionSignals(stats: AggregatedStats, comparison: Comparison): Signal
   const previous = comparison.previous;
   const topModel = [...stats.models].sort((a, b) => b.freshTokens - a.freshTokens)[0];
   const currentCache = cacheLeverage(stats.totals);
-  const previousCache = previous ? cacheLeverage(previous.totals) : undefined;
-  const costChange = relativeDelta(stats.totals.cost, previous?.totals.cost);
+  const previousCache = previous ? cacheLeverage(previous) : undefined;
+  const costChange = relativeDelta(stats.totals.cost, previous?.cost);
 
   if (costChange !== undefined && costChange > 0.25) {
-    signals.push({ level: "watch", title: `Spend increased ${percent(costChange)}`, detail: `${formatCost(stats.totals.cost)} now vs ${formatCost(previous!.totals.cost)} previously. Inspect the Models view for the driver.` });
+    signals.push({ level: "watch", title: `Spend increased ${percent(costChange)}`, detail: `${formatCost(stats.totals.cost)} now vs ${formatCost(previous!.cost)} previously. Inspect the Models view for the driver.` });
   } else if (costChange !== undefined && costChange < -0.15) {
     signals.push({ level: "good", title: `Spend decreased ${percent(Math.abs(costChange))}`, detail: `Usage cost fell to ${formatCost(stats.totals.cost)}. Compare fresh-token volume before treating this as an efficiency gain.` });
   }
