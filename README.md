@@ -1,6 +1,6 @@
 # @johnnywu/pi-stats-ext
 
-Personal fork of [Irfan Sofyana’s pi-stats-ext](https://github.com/irfansofyana/pi-stats-ext). This fork uses an independent [fork-v* release line](docs/releasing.md).
+`@johnnywu/pi-stats-ext` is independently maintained by [jwu](https://github.com/jwu), based on [Irfan Sofyana’s pi-stats-ext](https://github.com/irfansofyana/pi-stats-ext). See the [release guide](docs/releasing.md).
 
 [![npm](https://img.shields.io/npm/v/@johnnywu/pi-stats-ext?color=blue)](https://www.npmjs.com/package/@johnnywu/pi-stats-ext)
 
@@ -28,7 +28,7 @@ Local-first Pi coding-agent usage dashboard.
 
 ## Usage accounting
 
-The first scan rebuilds the fork’s own cache from local JSONL files. The upstream cache stays intact. Totals include assistant replies, billed tool results, compactions, branch summaries and standalone usage records. Message counts include assistant replies only. When Pi omits a model or provider, the dashboard shows `unknown`.
+The first scan rebuilds the dashboard’s cache from local JSONL files. The upstream cache stays intact. Totals include assistant replies, billed tool results, compactions, branch summaries and standalone usage records. Message counts include assistant replies only. When Pi omits a model or provider, the dashboard shows `unknown`.
 
 For `pi-subagents` records tagged with `session:<id>`, the original child request takes priority over its parent copy. Matching uses model, provider, token counts, cost and occurrence within the session. Missing requests fall back to parent records. Copies with only a `call:<id>` can be matched to other copies, but cannot be reliably linked to a child file without a session ID.
 

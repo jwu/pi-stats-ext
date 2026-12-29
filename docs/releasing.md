@@ -1,39 +1,52 @@
-# Releasing the fork
+# Releasing @johnnywu/pi-stats-ext
 
-This fork publishes `@johnnywu/pi-stats-ext` from `jwu/pi-stats-ext`. The original MIT license and author attribution remain in place. Keep `origin` pointed at the fork and fetch upstream changes from `upstream`.
+Publish locally from `main` in [jwu/pi-stats-ext](https://github.com/jwu/pi-stats-ext). The package keeps its npm name and uses `vX.Y.Z` tags starting at `v0.3.0`. Keep the original license, attribution, inherited tags and historical `fork-v*` releases intact. Fetch any upstream changes with `--no-tags`.
 
-## Versioning
+## First product release
 
-The imported upstream commit carries a baseline tag of `fork-v0.0.0` to exclude upstream history from the first release notes. This is a Git marker only. The first feature release is `fork-v0.1.0`. Upstream's `v*` tags are independent. Use conventional commits on `main`. A fix increments the patch, a feature increments the minor, and a breaking change increments the major. Documentation, test and maintenance commits alone do not trigger releases.
+The previous release was `fork-v0.1.1`. The inherited v0.2.0 tag is higher than the previous npm release. The first product version is prepared explicitly so semantic-release will not replay older commits. Skip this section once `v0.3.0` is published.
 
-## Local release
-
-Use Node 24 and npm 11. The inherited GitHub Actions publish job is restricted to the upstream repository. The fork releases locally with semantic-release. Confirm `npm whoami` has publish access to the scope and `gh auth status` has write access to the fork.
+Before tagging, run the checks below. Confirm that neither npm nor origin already has the target version, the changelog covers only this transition and the committed package version is `0.3.0`. On a clean, approved release commit, run the following once.
 
 ```sh
-git switch main
-git pull --ff-only origin main
-npm ci
-npm run typecheck
-npm test
-npm run build
-npm run pack:check
-git status --porcelain
+git tag -a v0.3.0 -m "Release 0.3.0"
+git push --atomic origin main v0.3.0
+npm publish --access public
+gh release create v0.3.0 --repo jwu/pi-stats-ext --verify-tag --title v0.3.0 --notes "Start independent product releases under @johnnywu/pi-stats-ext. Existing installations keep the same npm source."
+```
+
+## Checks
+
+Use Node 24 and npm 11. Check the remote URL, local credentials and package contents. The inherited publishing workflow is restricted to the original repository.
+
+```sh
+git status -sb
+git remote get-url origin
+git fetch origin main --tags
+npm whoami
+gh auth status
+npm view @johnnywu/pi-stats-ext versions dist-tags --json
+npm ci\nnpm run typecheck\nnpm test\nnpm run build
+npm pack --dry-run
+```
+
+## Subsequent releases
+
+Run the checks above. Only proceed from a clean branch that contains the first product tag. Conventional commits determine the bump. Use `fix:` or `perf:` for patches, `feat:` for minor releases and a breaking change footer for major releases.
+
+```sh
+git merge-base --is-ancestor v0.3.0 HEAD || exit 1
 git push origin main
 GITHUB_TOKEN="$(gh auth token)" npm run release -- --no-ci --dry-run
 ```
 
-Check that the tree is clean, the expected commits are on the fork, and the preview shows the intended package, version and release notes. To publish, run
+Review the previous tag, new version, commit range and notes. If the preview includes earlier history, stop and check the fetched tags. After approval, run the release and verify the result.
 
 ```sh
 GITHUB_TOKEN="$(gh auth token)" npm run release -- --no-ci
 npm view @johnnywu/pi-stats-ext version dist-tags
 gh release list --repo jwu/pi-stats-ext --limit 3
-git log -2 --oneline
+git status -sb
 ```
 
-Semantic-release updates the version, lockfile and changelog, creates a release commit and tag, and publishes the npm package and GitHub release. Keep local provenance disabled. If a release partially succeeds, check both registries before retrying. Preserve published versions and tags.
-
-## Sync upstream
-
-Fetch with `git fetch upstream --no-tags`. Review changes to the parser, cache, package metadata and publishing workflow before merging. Keep the scoped package name, fork release configuration, independent cache path and workflow guard. Run the tests after resolving conflicts.
+Semantic-release updates the version, lockfile and changelog and publishes to npm and GitHub. Keep provenance disabled for local publishing. If one step fails, check the remote tag, GitHub release and npm version before recovering only the missing step. Registry processing can delay visibility.

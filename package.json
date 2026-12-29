@@ -1,6 +1,6 @@
 {
   "name": "@johnnywu/pi-stats-ext",
-  "version": "0.1.1",
+  "version": "0.3.0",
   "description": "Dense local-first Pi coding-agent usage dashboard for tokens, costs, models, projects, and sessions.",
   "type": "module",
   "main": "./src/index.ts",
@@ -30,7 +30,7 @@
     "test": "tsx --test tests/*.test.ts",
     "prepublishOnly": "npm test && npm run build",
     "pack:check": "npm pack --dry-run",
-    "release": "semantic-release",
+    "release": "git merge-base --is-ancestor v0.3.0 HEAD && semantic-release",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
@@ -67,7 +67,7 @@
     "branches": [
       "main"
     ],
-    "tagFormat": "fork-v${version}",
+    "tagFormat": "v${version}",
     "plugins": [
       "@semantic-release/commit-analyzer",
       "@semantic-release/release-notes-generator",

@@ -1,3 +1,7 @@
+## 0.3.0
+
+- @johnnywu/pi-stats-ext now follows its own product release schedule with standard `vX.Y.Z` tags. The npm package name stays the same. Existing session data and the local usage cache carry over.
+
 ## [0.1.1](https://github.com/jwu/pi-stats-ext/compare/fork-v0.1.0...fork-v0.1.1) (2026-12-29)
 
 

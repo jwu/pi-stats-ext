@@ -6,7 +6,7 @@ on:
 
 jobs:
   publish:
-    # The fork publishes locally via semantic-release.
+    # jwu/pi-stats-ext publishes locally. Keep this inherited job upstream-only.
     if: github.repository == 'irfansofyana/pi-stats-ext'
     runs-on: ubuntu-latest
     steps:
