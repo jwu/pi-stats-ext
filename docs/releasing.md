@@ -1,32 +1,25 @@
 # Releasing @johnnywu/pi-stats-ext
 
-Publish locally from `main` in [jwu/pi-stats-ext](https://github.com/jwu/pi-stats-ext). The package keeps its npm name and uses `vX.Y.Z` tags starting at `v0.3.0`. Keep the original license, attribution, inherited tags and historical `fork-v*` releases intact. Fetch any upstream changes with `--no-tags`.
+Manually run [Release](../.github/workflows/publish.yml) on `main` in [jwu/pi-stats-ext](https://github.com/jwu/pi-stats-ext). The package keeps its npm name and uses `vX.Y.Z` tags starting at `v0.3.0`. Keep the original license, attribution, inherited tags and historical `fork-v*` releases intact. Fetch any upstream changes with `--no-tags`.
 
 ## First product release
 
-The previous release was `fork-v0.1.1`. The inherited v0.2.0 tag is higher than the previous npm release. The first product version is prepared explicitly so semantic-release will not replay older commits. Skip this section once `v0.3.0` is published.
-
-Before tagging, run the checks below. Confirm that neither npm nor origin already has the target version, the changelog covers only this transition and the committed package version is `0.3.0`. On a clean, approved release commit, run the following once.
-
-```sh
-git tag -a v0.3.0 -m "Release 0.3.0"
-git push --atomic origin main v0.3.0
-npm publish --access public
-gh release create v0.3.0 --repo jwu/pi-stats-ext --verify-tag --title v0.3.0 --notes "Start independent product releases under @johnnywu/pi-stats-ext. Existing installations keep the same npm source."
-```
+The previous release was `fork-v0.1.1`. The inherited v0.2.0 tag is higher than the previous npm release. The explicitly prepared `v0.3.0` tag separates product releases from earlier history. Preview and publish require this tag in the ancestry of `main`.
 
 ## Checks
 
-Use Node 24 and npm 11. Check the remote URL, local credentials and package contents. The inherited publishing workflow is restricted to the original repository.
+Use Node 24 and npm 11. Confirm npm trusts `jwu/pi-stats-ext` and `publish.yml` for `@johnnywu/pi-stats-ext`.
 
 ```sh
 git status -sb
 git remote get-url origin
 git fetch origin main --tags
-npm whoami
 gh auth status
 npm view @johnnywu/pi-stats-ext versions dist-tags --json
-npm ci\nnpm run typecheck\nnpm test\nnpm run build
+npm ci
+npm run typecheck
+npm test
+npm run build
 npm pack --dry-run
 ```
 
@@ -36,17 +29,20 @@ Run the checks above. Only proceed from a clean branch that contains the first p
 
 ```sh
 git merge-base --is-ancestor v0.3.0 HEAD || exit 1
-git push origin main
-GITHUB_TOKEN="$(gh auth token)" npm run release -- --no-ci --dry-run
 ```
 
-Review the previous tag, new version, commit range and notes. If the preview includes earlier history, stop and check the fetched tags. After approval, run the release and verify the result.
+After approval, push `main` without tagging. Pushes do not publish. In GitHub Actions, run Release on `main` for each stage.
+
+1. **Check**. The default `mode=check` runs the package checks and `npm pack --dry-run`.
+2. **Preview**. Select `mode=preview` for a semantic-release dry run with npm OIDC. Review the previous tag, new version, commit range and notes. If earlier history appears, stop and check the fetched tags.
+3. **Publish**. With approval, select `mode=publish` on the same SHA. Repeat the preview if `main` has advanced.
+
+Verify the result.
 
 ```sh
-GITHUB_TOKEN="$(gh auth token)" npm run release -- --no-ci
 npm view @johnnywu/pi-stats-ext version dist-tags
 gh release list --repo jwu/pi-stats-ext --limit 3
 git status -sb
 ```
 
-Semantic-release updates the version, lockfile and changelog and publishes to npm and GitHub. Keep provenance disabled for local publishing. If one step fails, check the remote tag, GitHub release and npm version before recovering only the missing step. Registry processing can delay visibility.
+Semantic-release updates the version, lockfile and changelog and publishes to npm and GitHub. If one step fails, check the remote tag, GitHub release and npm version before recovering only the missing step. Registry processing can delay visibility.

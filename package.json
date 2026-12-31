@@ -59,8 +59,7 @@
   },
   "homepage": "https://github.com/jwu/pi-stats-ext#readme",
   "publishConfig": {
-    "access": "public",
-    "provenance": false
+    "access": "public"
   },
   "release": {
     "repositoryUrl": "https://github.com/jwu/pi-stats-ext.git",
